@@ -266,6 +266,7 @@ bool VulkanContext::InitInstance(const char** extensions, uint32_t extensions_co
 
 		uniformBufferAlignment = properties.limits.minUniformBufferOffsetAlignment;
 		storageBufferAlignment = properties.limits.minStorageBufferOffsetAlignment;
+		maxStorageBufferRange = properties.limits.maxStorageBufferRange;
 		maxSamplerAnisotropy =  properties.limits.maxSamplerAnisotropy;
 		vendorID = properties.vendorID;
 		NOTICE_LOG(RENDERER, "Vulkan API %s. Device %s", vulkan11 ? "1.1" : "1.0", properties.deviceName.data());
@@ -467,17 +468,30 @@ bool VulkanContext::InitDevice()
 		{
 			// Enable VK_EXT_provoking_vertex if available
 			provokingVertexSupported = tryAddDeviceExtension(VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME);
+			bufferDeviceAddressSupported = tryAddDeviceExtension(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
 		}
 		
 		// Get device features
 
-		vk::PhysicalDeviceFeatures2 featuresChain{};
+		vk::StructureChain<
+			vk::PhysicalDeviceFeatures2,
+			vk::PhysicalDeviceProvokingVertexFeaturesEXT,
+			vk::PhysicalDeviceBufferDeviceAddressFeaturesKHR
+		> featuresChainHelper;
+
+		vk::PhysicalDeviceFeatures2& featuresChain = featuresChainHelper.get();
 		vk::PhysicalDeviceFeatures& features = featuresChain.features;
 
-		vk::PhysicalDeviceProvokingVertexFeaturesEXT provokingVertexFeatures{};
-		if (provokingVertexSupported)
+		auto& provokingVertexFeatures = featuresChainHelper.get<vk::PhysicalDeviceProvokingVertexFeaturesEXT>();
+		if (!provokingVertexSupported)
 		{
-			featuresChain.pNext = &provokingVertexFeatures;
+			featuresChainHelper.unlink<vk::PhysicalDeviceProvokingVertexFeaturesEXT>();
+		}
+
+		auto& bufferDeviceAddressFeatures = featuresChainHelper.get<vk::PhysicalDeviceBufferDeviceAddressFeaturesKHR>();
+		if (!bufferDeviceAddressSupported)
+		{
+			featuresChainHelper.unlink<vk::PhysicalDeviceBufferDeviceAddressFeaturesKHR>();
 		}
 		
 		// Get the physical device's features
@@ -494,6 +508,13 @@ bool VulkanContext::InitDevice()
 		{
 			provokingVertexSupported &= provokingVertexFeatures.provokingVertexLast;
 		}
+		NOTICE_LOG(RENDERER, "provokingVertexSupported %d", provokingVertexSupported);
+
+		if (bufferDeviceAddressSupported)
+		{
+			bufferDeviceAddressSupported &= bufferDeviceAddressFeatures.bufferDeviceAddress;
+		}
+		NOTICE_LOG(RENDERER, "bufferDeviceAddressSupported %d", bufferDeviceAddressSupported);
 
 		samplerAnisotropy = features.samplerAnisotropy;
 		fragmentStoresAndAtomics = features.fragmentStoresAndAtomics;
